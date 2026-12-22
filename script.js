@@ -181,7 +181,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     });
                 });
 
-                return { data: result, errors };
+                return {data: result, errors};
             }
 
             async function savePODataToFirebase(poData) {
@@ -244,13 +244,13 @@ document.addEventListener("DOMContentLoaded", function () {
                 setUploadStatus("Membaca Excel...");
 
                 const buffer = await file.arrayBuffer();
-                const workbook = XLSX.read(buffer, { type: "array", cellDates: true });
+                const workbook = XLSX.read(buffer, {type: "array", cellDates: true});
                 const sheetName = workbook.SheetNames[0];
 
                 if (!sheetName) throw new Error("Excel tidak memiliki worksheet.");
 
                 const worksheet = workbook.Sheets[sheetName];
-                const rows = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+                const rows = XLSX.utils.sheet_to_json(worksheet, {defval: ""});
 
                 if (!rows.length) throw new Error("Excel tidak memiliki data.");
 
@@ -279,6 +279,10 @@ document.addEventListener("DOMContentLoaded", function () {
                 const tbody = document.querySelector("#dataTable tbody");
                 const poHeader = document.getElementById("poHeader");
 
+                const manualSearch = document.getElementById("poManualSearch");
+                const searchSuggestions = document.getElementById("poSearchSuggestions");
+                const searchStatus = document.getElementById("poSearchStatus");
+
                 vendorSelect.innerHTML = '<option value="">-- Select Vendor --</option>';
                 poSelect.innerHTML = '<option value="">-- Select PO --</option>';
                 tbody.innerHTML = "";
@@ -286,14 +290,54 @@ document.addEventListener("DOMContentLoaded", function () {
                 document.getElementById("dataTable").style.display = "none";
 
                 [...new Set(Object.values(data).map(d => d.Vendor).filter(Boolean))]
-                    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+                    .sort((a, b) => a.localeCompare(b, undefined, {numeric: true}))
                     .forEach(v => {
                         const opt = document.createElement("option");
                         opt.value = v;
                         opt.textContent = v;
                         vendorSelect.appendChild(opt);
                     });
+                refreshPOSuggestions();
             }
+
+            function refreshPOSuggestions() {
+                const searchSuggestions = document.getElementById("poSearchSuggestions");
+                if (!searchSuggestions) return;
+                searchSuggestions.innerHTML = "";
+
+                Object.keys(data)
+                    .sort((a, b) => a.localeCompare(b, undefined, {numeric: true}))
+                    .forEach(po => {
+                        const option = document.createElement("option");
+                        option.value = po;
+                        searchSuggestions.appendChild(option);
+                    });
+            }
+
+            function showManualPO(po) {
+                const vendorSelect = document.getElementById("vendorSelect");
+                const poSelect = document.getElementById("poSelect");
+                const searchStatus = document.getElementById("poSearchStatus");
+                if (!vendorSelect || !poSelect || !data[po]) return;
+
+                searchStatus.textContent = "PO ditemukan: " + po;
+
+                // Pilih vendor terkait terlebih dahulu agar daftar PO tersaring benar.
+                vendorSelect.value = data[po].Vendor || "";
+                vendorSelect.dispatchEvent(new Event("change"));
+
+                // Sinkronisasi dengan dropdown PO dan tampilkan data.
+                poSelect.value = po;
+                if (poSelect.value !== po) {
+                    const option = document.createElement("option");
+                    option.value = po;
+                    option.textContent = po;
+                    poSelect.appendChild(option);
+                    poSelect.value = po;
+                }
+                poSelect.dispatchEvent(new Event("change"));
+            }
+
 
             // ============================================================
             // INITIAL DATA LOAD
@@ -337,6 +381,56 @@ document.addEventListener("DOMContentLoaded", function () {
                 const headerPO = document.getElementById("headerPO");
                 const headerECRD = document.getElementById("headerECRD");
                 const printDate = document.getElementById("printDate");
+                const manualSearch = document.getElementById("poManualSearch");
+                const searchStatus = document.getElementById("poSearchStatus");
+                const prevBtn = document.getElementById("prevPO");
+                const nextBtn = document.getElementById("nextPO");
+
+                manualSearch.addEventListener("input", function () {
+                    const keyword = this.value.trim().toLowerCase();
+                    if (!keyword) {
+                        searchStatus.textContent = "";
+                        poSelect.value = "";
+                        poSelect.dispatchEvent(new Event("change"));
+                        return;
+                    }
+
+                    const allPO = Object.keys(data);
+                    const exactMatch = allPO.find(po => po.toLowerCase() === keyword);
+                    if (exactMatch) {
+                        showManualPO(exactMatch);
+                        return;
+                    }
+
+                    const matches = allPO.filter(po => po.toLowerCase().includes(keyword));
+                    if (matches.length === 1) {
+                        showManualPO(matches[0]);
+                    } else if (matches.length > 1) {
+                        searchStatus.textContent = matches.length + " PO ditemukan. Ketik nomor lebih lengkap.";
+                        poSelect.value = "";
+                        poSelect.dispatchEvent(new Event("change"));
+                    } else {
+                        searchStatus.textContent = "Nomor PO tidak ditemukan.";
+                        poSelect.value = "";
+                        poSelect.dispatchEvent(new Event("change"));
+                    }
+                });
+
+                prevBtn.addEventListener("click", function () {
+                    const index = poSelect.selectedIndex;
+                    if (index > 1) {
+                        poSelect.selectedIndex = index - 1;
+                        poSelect.dispatchEvent(new Event("change"));
+                    }
+                });
+
+                nextBtn.addEventListener("click", function () {
+                    const index = poSelect.selectedIndex;
+                    if (index >= 0 && index < poSelect.options.length - 1) {
+                        poSelect.selectedIndex = index + 1;
+                        poSelect.dispatchEvent(new Event("change"));
+                    }
+                });
 
                 vendorSelect.addEventListener("change", function () {
                     poSelect.innerHTML = '<option value="">-- Select PO --</option>';
@@ -493,27 +587,3 @@ document.addEventListener("DOMContentLoaded", function () {
                     this.style.display = "none";
                 }
             }
-            const prevBtn = document.getElementById("prevPO");
-            const nextBtn = document.getElementById("nextPO");
-
-            prevBtn.addEventListener("click", function () {
-
-                let index = poSelect.selectedIndex;
-
-                if (index > 1) {
-                    poSelect.selectedIndex = index - 1;
-                    poSelect.dispatchEvent(new Event("change"));
-                }
-
-            });
-
-            nextBtn.addEventListener("click", function () {
-
-                let index = poSelect.selectedIndex;
-
-                if (index < poSelect.options.length - 1) {
-                    poSelect.selectedIndex = index + 1;
-                    poSelect.dispatchEvent(new Event("change"));
-                }
-
-            });
